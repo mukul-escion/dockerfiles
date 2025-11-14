@@ -1,0 +1,86 @@
+services:
+  local-playground-testing-wordpress:
+    build: 
+      context: "/srv/docker/projects/${PROJECT_NAME}/${ENVIRONMENT}/${SERVICE_NAME}/volumes/code"
+      dockerfile: "/opt/projects/${PROJECT_NAME}/${ENVIRONMENT}/${SERVICE_NAME}/Dockerfile"
+    container_name: "${SERVICE_NAME}"
+    restart: unless-stopped
+    env_file: 
+      - ".env"
+    working_dir: "/var/www/html"
+    user: "www-data:www-data" 
+    volumes:
+      - "/srv/docker/projects/${PROJECT_NAME}/${ENVIRONMENT}/${SERVICE_NAME}/volumes/code/wp-content:/var/www/html/wp-content"
+      - "/srv/docker/projects/${PROJECT_NAME}/${ENVIRONMENT}/${SERVICE_NAME}/volumes/code/wp-config.php:/var/www/html/wp-config.php"
+      - "/srv/docker/projects/${PROJECT_NAME}/${ENVIRONMENT}/${SERVICE_NAME}/volumes/code/config/uploads.ini:/usr/local/etc/php/conf.d/uploads.ini:ro"
+      - "/srv/docker/projects/${PROJECT_NAME}/${ENVIRONMENT}/${SERVICE_NAME}/volumes/logs:/var/log/${SERVICE_NAME}"
+      - "/srv/docker/projects/${PROJECT_NAME}/${ENVIRONMENT}/${SERVICE_NAME}/volumes/backups:/var/backups/${SERVICE_NAME}"
+      - "/srv/docker/projects/${PROJECT_NAME}/${ENVIRONMENT}/${SERVICE_NAME}/volumes/db-backups:/var/db-backups/${SERVICE_NAME}"
+    depends_on:
+      - "${SERVICE_NAME}_mysql"
+    networks:
+      - "${PROJECT_NAME}-network"
+      - "traefik-network"
+      
+    ports:
+      - "${PORT}:80"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.${SERVICE_NAME}_wp.rule=Host(`${HOSTNAMES}`)"
+      - "traefik.http.routers.${SERVICE_NAME}_wp.entrypoints=${ENTRYPOINT}"
+      - "traefik.http.services.${SERVICE_NAME}_wp.loadbalancer.server.port=80"
+      - ""
+      - ""
+      - ""
+      - "traefik.docker.network=${TRAEFIK_NETWORK}"
+
+  local-playground-testing-wordpress_mysql:
+    image: "mysql:8.0"
+    container_name: "${SERVICE_NAME}_mysql"
+    command: "--require_secure_transport=OFF"
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
+      MYSQL_DATABASE: "${DB_NAME}"
+      MYSQL_USER: "${WORDPRESS_DB_USER}"
+      MYSQL_PASSWORD: "${WORDPRESS_DB_PASSWORD}"
+      PMA_SSL: "false"
+    volumes:
+      - "${SERVICE_NAME}_mysql_data:/var/lib/mysql"
+    networks:
+      - "playground-testing-network"
+    ports:
+      - "${MYSQL_PORT}:3306"
+
+  local-playground-testing-wordpress_phpmyadmin:
+    image: "phpmyadmin/phpmyadmin"
+    container_name: "${SERVICE_NAME}_phpmyadmin"
+    restart: unless-stopped
+    environment:
+      PMA_HOST: "${SERVICE_NAME}_mysql"
+      PMA_PORT: "3306"
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
+    depends_on:
+      - "local-playground-testing-wordpress_mysql"
+    volumes:
+      - "/srv/docker/projects/${PROJECT_NAME}/${ENVIRONMENT}/${SERVICE_NAME}/volumes/code/config/uploads.ini:/usr/local/etc/php/conf.d/uploads.ini:ro"
+    networks:
+      - "playground-testing-network"
+      - "traefik-network"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.${SERVICE_NAME}_phpmyadmin.rule=Host(`${SERVICE_NAME}-phpmyadmin.${HOSTNAMES}`)"
+      - "traefik.http.routers.${SERVICE_NAME}_phpmyadmin.entrypoints=${ENTRYPOINT}"
+      - "traefik.http.services.${SERVICE_NAME}_phpmyadmin.loadbalancer.server.port=80"
+      - ""
+      - "traefik.docker.network=${TRAEFIK_NETWORK}"
+
+volumes:
+  "local-playground-testing-wordpress_mysql_data":
+    driver: local
+
+networks:
+  "playground-testing-network":
+    driver: bridge
+  "traefik-network":
+    external: true
